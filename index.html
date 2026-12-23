@@ -15,6 +15,7 @@
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 #answer,#grammarBox{scroll-margin-bottom:6rem}
+#familyBox{scroll-margin-top:1rem}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);font-size:clamp(17px,1.35vw,26px);line-height:1.4}
 .wrap{max-width:1800px;margin:0 auto;padding:1rem max(16px,env(safe-area-inset-right,0px)) 1rem max(16px,env(safe-area-inset-left,0px));display:grid;gap:1rem}
 header{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap}
@@ -25,7 +26,7 @@ h1 span{display:block;font-size:.55em;font-weight:600;color:var(--muted)}
 .box{background:var(--card);border:2px solid var(--line);border-radius:18px;padding:1rem;min-width:0}
 .avatar{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.5rem}
 .avatar svg{width:100%;max-width:300px;height:auto}
-#genderTag{font-weight:700;background:var(--soft);border-radius:999px;padding:.15em 1.1em}
+#genderTag,.tag{font-weight:700;background:var(--soft);border-radius:999px;padding:.15em 1.1em}
 .cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.7rem}
 .card{background:var(--card);border:2px solid var(--line);border-radius:16px;padding:.6rem .9rem;min-width:0}
 .card small{display:block;color:var(--muted);font-weight:700;font-size:.75em}
@@ -69,6 +70,19 @@ button:focus-visible{outline:4px solid #f0a500;outline-offset:2px}
     <ul id="hints" hidden></ul>
   </section>
 
+  <section class="box" id="familyBox" hidden>
+    <h2>Wer ist das?</h2>
+    <p class="task">Beschreibe diese Person. Beginne mit „Das ist mein …“ oder „Das ist meine …“.</p>
+    <div class="top">
+      <div class="avatar">
+        <div id="famAvatar" style="width:100%;display:flex;justify-content:center"></div>
+        <div id="famTag" class="tag"></div>
+      </div>
+      <div class="cards" id="famCards"></div>
+    </div>
+    <ul id="famHints" style="margin-top:1rem" hidden></ul>
+  </section>
+
   <section class="box" id="grammarBox" hidden>
     <h2>Grammatik-Challenge</h2>
     <div class="topic" id="topic"></div>
@@ -80,6 +94,7 @@ button:focus-visible{outline:4px solid #f0a500;outline-offset:2px}
   <nav>
     <button id="randomBtn" class="primary" type="button">🎲 RANDOM</button>
     <button id="toggleBtn" type="button" aria-pressed="false">👁 SHOW</button>
+    <button id="familyBtn" type="button">👪 FAMILIE</button>
     <button id="grammarBtn" type="button">✏️ GRAMMATIK</button>
     <button id="nextBtn" class="primary" type="button">NEXT ➜</button>
   </nav>
@@ -169,7 +184,7 @@ const HOBBIES = [
 const RELATIONS = [
   { self:{m:"Bruder",f:"Schwester"}, inverse:{m:"Bruder",f:"Schwester"}, otherGender:"any", ok:p=>true },
   { self:{m:"Sohn",f:"Tochter"},     inverse:{m:"Vater",f:"Mutter"},     otherGender:"any", ok:p=>p.age<=45 },
-  { self:{m:"Vater",f:"Mutter"},     inverse:{m:"Sohn",f:"Tochter"},     otherGender:"any", ok:p=>p.age>=24 },
+  { self:{m:"Vater",f:"Mutter"},     inverse:{m:"Sohn",f:"Tochter"},     otherGender:"any", ok:p=>p.age>=40 },
   { self:{m:"Mann",f:"Frau"},        inverse:{m:"Mann",f:"Frau"},        otherGender:"opposite", ok:p=>p.status==="verheiratet" },
   { self:{m:"Freund",f:"Freundin"},  inverse:{m:"Freund",f:"Freundin"},  otherGender:"any", ok:p=>p.status==="ledig" }
 ];
@@ -201,16 +216,46 @@ function createPerson(){
   if (age >= 28) status = pick(["ledig","verheiratet","verheiratet","geschieden"]);
   else if (age >= 22) status = pick(["ledig","ledig","verheiratet"]);
 
-  const p = { g, age, country, first, name:first+" "+pick(country.last), city, languages, status,
+  const last = pick(country.last);
+  const p = { g, age, country, first, last, name:first+" "+last, city, languages, status,
               job:pick(JOBS.filter(j => age>=j.min && age<=j.max))[g],
               hobby:pick(HOBBIES) };
 
   const rel = pick(RELATIONS.filter(r => r.ok(p)));
   const og = rel.otherGender==="any" ? pick(["m","f"])
            : rel.otherGender==="opposite" ? (g==="m"?"f":"m") : rel.otherGender;
-  p.relation = { word:rel.self[g], inverse:rel.inverse[og], otherGender:og,
+  p.relation = { type:rel.self.m, word:rel.self[g], inverse:rel.inverse[og], otherGender:og,
                  other:pick(country[og].filter(n => n!==first)) };
   return p;
+}
+
+// Người thân: chính là người được nhắc trong "Beziehung" của nhân vật
+function createRelative(p){
+  const r = p.relation, c = p.country, g = r.otherGender;
+  // Độ tuổi hợp lý theo quan hệ (type = vai của nhân vật)
+  const age = r.type==="Sohn"  ? p.age + between(22,32)      // người thân là bố/mẹ
+            : r.type==="Vater" ? between(16, p.age-22)       // người thân là con
+            : r.type==="Mann"  ? between(Math.max(22,p.age-5), Math.min(60,p.age+5))
+            : between(Math.max(16,p.age-6), Math.min(60,p.age+6));
+
+  let city = p.city, languages = [...p.languages];
+  if (r.type!=="Mann" && chance(0.5)){                        // vợ/chồng luôn sống cùng nhau
+    const [newCity, native] = pick(c.cities);
+    city = newCity;
+    languages = [native];
+    if (chance(0.4)) languages.push(native==="Englisch" ? "Deutsch" : "Englisch");
+  }
+
+  let status = "ledig";
+  if (r.type==="Mann") status = "verheiratet";
+  else if (r.type==="Sohn") status = pick(["verheiratet","verheiratet","geschieden"]);
+  else if (age>=28) status = pick(["ledig","verheiratet","geschieden"]);
+  else if (age>=22) status = pick(["ledig","ledig","verheiratet"]);
+
+  const job = age>60 ? {m:"Rentner",f:"Rentnerin"} : pick(JOBS.filter(j => age>=j.min && age<=j.max));
+  const last = r.type==="Freund" ? pick(c.last) : p.last;     // bạn bè không chung họ
+  return { g, age, country:c, name:r.other+" "+last, city, languages, status,
+           job:job[g], hobby:pick(HOBBIES), word:r.inverse };
 }
 
 /* =========================================================
@@ -230,6 +275,24 @@ function introSentences(p){
     `Ich bin ${p.status}.`,
     `Ich bin ${article(p.g)} ${p.relation.word} von ${p.relation.other}.`,
     `Ich ${p.hobby.ich}.`
+  ];
+}
+
+// Câu mẫu để tả người thân (ngôi thứ ba)
+function relativeSentences(x){
+  const Er = x.g==="f" ? "Sie" : "Er";
+  const Sein = x.g==="f" ? "Ihr" : "Sein";
+  return [
+    `Das ist ${mein(x.g)} ${x.word}.`,
+    `${Er} heißt ${x.name}.`,
+    `${Er} ist ${x.age} Jahre alt.`,
+    `${Er} kommt ${x.country.aus}.`,
+    `${Er} wohnt in ${x.city}.`,
+    `${Er} spricht ${x.languages.join(" und ")}.`,
+    `${Er} ist ${x.job}.`,
+    `${Er} ist ${x.status}.`,
+    `${Sein} Hobby ist ${x.hobby.noun}.`,
+    `${Er} ${x.hobby.er}.`
   ];
 }
 
@@ -320,24 +383,49 @@ function animate(el){ el.classList.remove("pop"); void el.offsetWidth; el.classL
 
 function setHints(show){
   $("hints").hidden = !show;
+  $("famHints").hidden = !show;
   $("toggleBtn").textContent = show ? "🙈 HIDE" : "👁 SHOW";
   $("toggleBtn").setAttribute("aria-pressed", show);
 }
 
+// Vẽ các thẻ thông tin
+function cardsHTML(data){
+  return data.map(([label,v],i) =>
+    `<div class="card pop" style="animation-delay:${i*50}ms"><small>${label}</small><strong>${v}</strong></div>`).join("");
+}
+// Thông tin chung của nhân vật và người thân
+function profile(x, relationLabel){
+  return [["Name",x.name],["Alter",x.age+" Jahre"],["Land",x.country.name],["Wohnort",x.city],
+    ["Sprache",x.languages.join(", ")],["Beruf",x.job],["Familienstand",x.status],
+    ["Beziehung",relationLabel],["Hobby",x.hobby.noun]];
+}
+const listHTML = sentences => sentences.map(s => `<li>${s}</li>`).join("");
+
 function newPerson(){
   person = createPerson();
   const p = person;
-  const data = [["Name",p.name],["Alter",p.age+" Jahre"],["Land",p.country.name],["Wohnort",p.city],
-    ["Sprache",p.languages.join(", ")],["Beruf",p.job],["Familienstand",p.status],
-    ["Beziehung",p.relation.word+" von "+p.relation.other],["Hobby",p.hobby.noun]];
   $("avatar").innerHTML = avatarSVG(p);
   $("genderTag").textContent = p.g==="f" ? "Frau" : "Mann";
-  $("cards").innerHTML = data.map(([label,v],i) =>
-    `<div class="card pop" style="animation-delay:${i*50}ms"><small>${label}</small><strong>${v}</strong></div>`).join("");
-  $("hints").innerHTML = introSentences(p).map(s => `<li>${s}</li>`).join("");
+  $("cards").innerHTML = cardsHTML(profile(p, p.relation.word+" von "+p.relation.other));
+  $("hints").innerHTML = listHTML(introSentences(p));
   animate($("avatar"));
   setHints(false);
+  $("familyBox").hidden = true;
   $("grammarBox").hidden = true;
+}
+
+function showFamily(){
+  // Mỗi nhân vật giữ nguyên một người thân
+  const x = person.relative || (person.relative = createRelative(person));
+  if ($("familyBox").hidden){
+    $("famAvatar").innerHTML = avatarSVG(x);
+    $("famTag").textContent = x.g==="f" ? "Frau" : "Mann";
+    $("famCards").innerHTML = cardsHTML(profile(x, x.word+" von "+person.first));
+    $("famHints").innerHTML = listHTML(relativeSentences(x));
+    $("famHints").hidden = $("hints").hidden;
+    $("familyBox").hidden = false;
+  }
+  $("familyBox").scrollIntoView({behavior:"smooth", block:"start"});
 }
 
 function newQuestion(){
@@ -359,6 +447,7 @@ function newQuestion(){
 $("randomBtn").onclick = newPerson;
 $("toggleBtn").onclick = () => setHints($("hints").hidden);
 $("grammarBtn").onclick = newQuestion;
+$("familyBtn").onclick = showFamily;
 $("nextBtn").onclick = () => { round++; $("round").textContent = "Runde "+round; newPerson(); window.scrollTo({top:0,behavior:"smooth"}); };
 $("solutionBtn").onclick = () => {
   const a = $("answer");
